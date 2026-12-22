@@ -272,6 +272,38 @@ int main(int argc, char** argv) {
         check(other && until([&] { return other->asleep; }, 3000), "tabs not looked at go to sleep");
         if (other) { w->select(other); check(until([&] { return !other->asleep && !other->loading; }), "and wake when looked at"); }
 
+        // ---- two pages side by side
+        {
+            Tab* one = w->newTab(at("/a"));
+            until([&] { return one->title == "page A" && !one->loading; });
+            Tab* two = w->newTab(at("/article"));
+            until([&] { return two->title.startsWith("The hare") && !two->loading; });
+            w->select(one);
+            w->togglePair();
+            QTest::qWait(300);
+            check(w->left == one && w->right == two && one->view->isVisible() && two->view->isVisible() && std::abs(one->view->width() - two->view->width()) < 6, "two pages side by side, half and half",
+                  QString("%1 %2").arg(one->view->width()).arg(two->view->width()));
+            QTest::mouseClick(two->view->focusProxy(), Qt::LeftButton, {}, QPoint(20, 20));
+            check(w->now == two && w->address->url == two->url && one->view->isVisible(), "a press in the other brings it in front, both stay");
+            shot(w, "pair");
+            QJsonObject kept = w->session();
+            {
+                Window again(&b);
+                again.restore(kept);
+                check(again.left && again.right && again.left->url == one->url && again.now == again.right, "the session keeps them together");
+            }
+            w->select(w->tabs().first());
+            check(!one->view->isVisible() && !two->view->isVisible(), "another tab is shown alone");
+            w->select(one);
+            check(one->view->isVisible() && two->view->isVisible(), "going back to one of them shows both");
+            w->removeTab(two);
+            check(!w->left && w->now == one && one->view->isVisible() && w->stack2->isHidden(), "closing one leaves the other");
+            Tab* three = w->newTab(at("/b"), false);
+            w->beside(three);
+            w->togglePair();
+            check(!w->left && !three->view->isVisible() && w->stack->indexOf(three->view) >= 0, "and they are taken apart");
+        }
+
         // ---- the start page's own address
         w->newTab(at("/bad"));
         until([&] { return w->now->title == "bad" && !w->now->loading; });
