@@ -13,7 +13,8 @@ cxx $(pkg-config --cflags Qt6WebEngineWidgets Qt6Network Qt6Sql Qt6Test) tests/t
 # shellcheck disable=SC2046
 cxx $(pkg-config --cflags Qt6WebEngineWidgets Qt6Network Qt6Sql Qt6Test) tests/test_bring.cpp $(pkg-config --libs Qt6WebEngineWidgets Qt6Network Qt6Sql Qt6Test) -o "$d/bring"
 wait $one; wait $two
-"$d/blocker" | grep -v '^ok' || true
+"$d/blocker" > "$d/said-blocker" || { cat "$d/said-blocker"; exit 1; }
+grep -v '^ok' "$d/said-blocker" || true
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$d/key.pem" -out "$d/crt.pem" -days 30 -subj /CN=stranger.example 2>/dev/null
 mkdir "$d/run" "$d/bin"
 printf '#!/bin/sh\n' > "$d/bin/notify-send"; cp "$d/bin/notify-send" "$d/bin/qs"; cp "$d/bin/qs" "$d/bin/xdg-open"; cp "$d/bin/qs" "$d/bin/xdg-settings"
