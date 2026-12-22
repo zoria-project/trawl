@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
         b.listsChanged = [&b] {
             for (Window* w : Window::all) if (!w->drawer->isHidden() && w->drawerPage == "settings") w->fillDrawer();
         };
-        b.guard.counted = Window::countStopped;
+        b.guard.counted = Window::countStopped, b.guard.asked = Window::countAsked;
         b.bringUp = [](const QUrl& site) {
             for (Window* w : Window::all) for (Tab* t : w->tabs()) if (t->url.host() == site.host()) { w->select(t); w->present(); return; }
         };
@@ -241,7 +241,7 @@ int main(int argc, char** argv) {
         code = app.exec();
         server.close();
         writeSession();
-        b.say = {}, b.downloadsChanged = {}, b.listsChanged = {}, b.bringUp = {}, b.guard.counted = {};
+        b.say = {}, b.downloadsChanged = {}, b.listsChanged = {}, b.bringUp = {}, b.guard.counted = {}, b.guard.asked = {};
         while (!Window::all.isEmpty()) { Window* w = Window::all.last(); w->saveSession = {}; delete w; }
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);     // pages on their way out go before their profile
     }
