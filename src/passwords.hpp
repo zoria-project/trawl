@@ -19,6 +19,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFrame>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -134,13 +135,24 @@ public:
     static constexpr const char* Service = "org.freedesktop.secrets";
     static constexpr const char* Base = "/org/freedesktop/secrets";
     static constexpr const char* Schema = "io.github.zoria_project.trawl.password";
-    static constexpr const char* Nobody = "no keyring answers: LOCKET is not running";
+    static constexpr const char* Nobody = "no keyring answers";
+    QString name = "the keyring";                              // LOCKET, when it is the one that answers
     int patience = 6000;                                       // ms, for an answer that needs nobody at the keyboard
     QDBusConnection bus = QDBusConnection::sessionBus();
 
     Keyring() { qDBusRegisterMetaType<Attributes>(); qDBusRegisterMetaType<Secret>(); }
 
     void find(const QString& origin, std::function<void(Found)> done) {
+        QDBusMessage who = QDBusMessage::createMethodCall("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID");
+        who.setArguments({QString(Service)});
+        if (bus.isConnected()) {                                // asked first, so answered before the keyring is
+            auto* w = new QDBusPendingCallWatcher(bus.asyncCall(who, patience), this);
+            connect(w, &QDBusPendingCallWatcher::finished, this, [=] {
+                w->deleteLater();
+                const QString exe = failed(w->reply()) ? QString() : QFile::symLinkTarget(QString("/proc/%1/exe").arg(w->reply().arguments().value(0).toUInt()));
+                name = exe.section('/', -1).contains("locket") ? "LOCKET" : "the keyring";
+            });
+        }
         call(Base, "org.freedesktop.Secret.Service", "SearchItems", {QVariant::fromValue(Attributes{{"xdg:schema", Schema}, {"origin", origin}})}, [=](const QDBusMessage& r) {
             auto f = std::make_shared<Found>();
             if (failed(r)) { f->trouble = sentence(r); done(*f); return; }
@@ -420,7 +432,7 @@ private:
         if (!found.trouble.isEmpty()) { Row r; r.text = found.trouble; rows.push_back(r); } else rows.push_back(saveRow());
         show(std::move(rows));
     }
-    Row saveRow() { Row r; r.text = "save a new one in LOCKET", r.glyph = "+"; r.run = pressed([this] { save(false); }); return r; }
+    Row saveRow() { Row r; r.text = "save a new one in " + keys.name, r.glyph = "+"; r.run = pressed([this] { save(false); }); return r; }
     void say(const QString& s) { Row r; r.text = s; show({r}); }
     // a row answers only once the list has been there to be seen: the second press of two meant for the page picks nothing
     std::function<void()> pressed(std::function<void()> f) { return [this, f = std::move(f)] { if (since.elapsed() > 350) f(); }; }
@@ -498,7 +510,7 @@ private:
                         }
                         keys.save(where, o, user, password.toUtf8(), [=](bool good) {
                             if (mine == turn) hide();
-                            if (tell) tell(good ? "saved in LOCKET" : "the keyring did not take it: nothing was saved");
+                            if (tell) tell(good ? "saved in " + keys.name : "the keyring did not take it: nothing was saved");
                         });
                         wipe(password);
                     });

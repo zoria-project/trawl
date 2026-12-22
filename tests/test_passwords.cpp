@@ -210,16 +210,16 @@ int main(int argc, char** argv) {
         // ---- saving
         go(at("/login"), "login");
         press(100, 35);
-        check(opens() && text() == "save a new one in LOCKET", "nothing kept: only the row that saves", text());
+        check(opens() && text() == "save a new one in the keyring", "nothing kept: only the row that saves", text());
         take(0);
         check(until([&] { return text().startsWith("type the name"); }, 2000), "with nothing typed it says so", text());
         js("u.value='ala';p.value=" + QString::fromUtf8(QJsonDocument(QJsonArray{odd}).toJson(QJsonDocument::Compact)) + "[0]");
         take(1);
-        check(until([&] { return w->toast->text() == "saved in LOCKET"; }) && !P->isOpen(), "what is typed is saved", w->toast->text() + " / " + text());
+        check(until([&] { return w->toast->text() == "saved in the keyring"; }) && !P->isOpen(), "what is typed is saved", w->toast->text() + " / " + text());
         if (!real) check(k.items.size() == 1 && k.items.first().secret == odd.toUtf8() && k.items.first().at.value("origin") == root && k.items.first().at.value("username") == "ala", "whole, for this origin and name");
         go(at("/login"), "login");
         press(100, 35);
-        check(opens() && text() == "ala [fill] | save a new one in LOCKET", "and offered the next time", text());
+        check(opens() && text() == "ala [fill] | save a new one in the keyring", "and offered the next time", text());
         shot("passwords");
         check(values() == QStringList({"", ""}), "nothing is filled before the pick");
         take(0);
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
         until([&] { return text().contains("replace the one kept"); }, 2500);
         w->toast->setText("");
         take(1);
-        check(until([&] { return w->toast->text() == "saved in LOCKET"; }), "replaced when told to");
+        check(until([&] { return w->toast->text() == "saved in the keyring"; }), "replaced when told to");
         go(at("/login"), "login");
         press(100, 85), opens(), take(0);
         check(until([&] { return values() == QStringList({"ala", "new one"}); }), "and from the password's own field too", values().join("/"));
@@ -251,7 +251,7 @@ int main(int argc, char** argv) {
         const QUrl far(QString("http://127.0.0.1:%1/login").arg(other.serverPort()));
         go(far, "login");
         press(100, 35);
-        check(opens() && text() == "save a new one in LOCKET", "another port is another origin", text());
+        check(opens() && text() == "save a new one in the keyring", "another port is another origin", text());
         if (real) { printf("%s\n", bad ? "failed" : "all good"); fflush(stdout); _exit(bad ? 1 : 0); }
 
         // ---- the page cannot open it, nor tell
@@ -409,6 +409,20 @@ int main(int argc, char** argv) {
             QTest::qWait(700);
             check(!r->passwords->isOpen() && k.searches == 0, "nor in another window");
         } else check(false, "no certificate to test with");
+
+        // ---- a window closed while the page is still being asked about its field
+        for (int wait : {0, 61, 63, 70, 90}) {
+            Window* c = new Window(&b);
+            c->show();
+            c->newTab(at("/login"));
+            until([&] { return c->now->title == "login" && !c->now->loading; });
+            QTest::qWait(400);
+            QTest::mouseClick(c->view()->focusProxy(), Qt::LeftButton, {}, QPoint(100, 35));
+            QTest::qWait(wait);
+            delete c;
+            QTest::qWait(50);
+        }
+        check(true, "a window can be closed in the middle of it");
     }
 
     // ---- nothing of it stays with TRAWL

@@ -213,9 +213,10 @@ public:
         all.removeAll(this);
         qApp->removeEventFilter(this);
         if (edgeCursor) QGuiApplication::restoreOverrideCursor();
-        delete passwords;
+        passwords->hide();                                      // a page on its way out still answers what it was asked: to nobody
         delete tools;
         for (Tab* t : tabs()) { delete t->view; delete t; }     // the pages go before their profile
+        delete passwords;
     }
 
     // ================================================================ building
@@ -685,6 +686,7 @@ public:
         if (toolsOf == t) closeTools();
         if (t->pinned) pinned.removeAll(t); else tree->drop(t);
         if (t == left || t == right) apart();
+        passwords->hide();
         if (t->view) { stack->removeWidget(t->view); t->view->disconnect(this); t->view->page()->disconnect(this); t->view->tab = nullptr; t->view->deleteLater(); }
         QTimer::singleShot(0, this, [t] { delete t; });          // the page may still be on the way out of a call
         if (next) select(next);
