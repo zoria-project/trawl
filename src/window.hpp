@@ -217,6 +217,12 @@ public:
         passwords = new Passwords(frame);
         passwords->distrusted = [](const QUrl& u) { return passedHosts.contains(u.host()); };
         passwords->tell = [this](const QString& s) { tell(s); };
+        passwords->offers = !priv;
+        passwords->question = [this](QWebEngineView* v, const QString& s, const Passwords::Choices& c, std::function<void()> dropped) { if (Tab* t = static_cast<View*>(v)->tab) ask({t, s, c, dropped}); };
+        passwords->withdraw = [this](QWebEngineView* v, const QString& s) {
+            notices.removeIf([&](const Notice& n) { return n.tab == static_cast<View*>(v)->tab && n.text == s; });
+            showNotice();
+        };
         makeCommands();
         qApp->installEventFilter(this);
         toastTimer.setSingleShot(true);
@@ -1382,6 +1388,10 @@ public:
                     onceAllowed.remove(origin + " " + kind);
                     fillSitePanel();
                 };
+            }
+            if (const QString o = Passwords::originOf(u); !o.isEmpty() && !priv) {
+                const bool never = Passwords::neverAt(o);
+                line("saving passwords", never ? "never" : "ask").run = [this, o, never] { Passwords::setNever(o, !never); fillSitePanel(); };
             }
             rows.push_back(Row::heading("kept on this computer"));
             Row& k = line(siteCookies().size() == 1 ? "1 cookie" : QString("%1 cookies").arg(siteCookies().size()), "");
