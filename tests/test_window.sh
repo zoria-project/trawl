@@ -1,8 +1,8 @@
 #!/bin/sh
 # test_window.sh — TRAWL's window from the inside (test_window.cpp), the ad blocker's rules (test_blocker.cpp), what is
-# brought over from other browsers (test_bring.cpp), told to a launcher (test_find.cpp), the sign-in passwords
-# (test_passwords.cpp, on buses of its own with a stand-in keyring) and gemini and gopher (test_smallnet.cpp): offscreen, in
-# folders of their own. Nothing outside this machine is asked for anything, nor is your keyring.
+# brought over from other browsers (test_bring.cpp), told to a launcher (test_find.cpp), the feeds of sites (test_feeds.cpp),
+# the sign-in passwords (test_passwords.cpp, on buses of its own with a stand-in keyring) and gemini and gopher
+# (test_smallnet.cpp): offscreen, in folders of their own. Nothing outside this machine is asked for anything, nor is your keyring.
 set -eu
 cd "$(dirname "$0")/.."
 d=$(mktemp -d)
@@ -20,10 +20,12 @@ wait $one; wait $two
 # shellcheck disable=SC2046,SC2086
 cxx $(pkg-config --cflags $mods) tests/test_find.cpp $(pkg-config --libs $mods) -o "$d/find" & one=$!
 # shellcheck disable=SC2046,SC2086
-cxx $(pkg-config --cflags $mods) tests/test_passwords.cpp $(pkg-config --libs $mods) -o "$d/passwords"
-wait $one
+cxx $(pkg-config --cflags $mods) tests/test_passwords.cpp $(pkg-config --libs $mods) -o "$d/passwords" & two=$!
 # shellcheck disable=SC2046,SC2086
-cxx $(pkg-config --cflags $mods) tests/test_smallnet.cpp $(pkg-config --libs $mods) -o "$d/smallnet"
+cxx $(pkg-config --cflags $mods) tests/test_smallnet.cpp $(pkg-config --libs $mods) -o "$d/smallnet" & three=$!
+# shellcheck disable=SC2046,SC2086
+cxx $(pkg-config --cflags $mods) tests/test_feeds.cpp $(pkg-config --libs $mods) -o "$d/feeds"
+wait $one; wait $two; wait $three
 "$d/blocker" > "$d/said-blocker" || { cat "$d/said-blocker"; exit 1; }
 grep -v '^ok' "$d/said-blocker" || true
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$d/key.pem" -out "$d/crt.pem" -days 30 -subj /CN=stranger.example 2>/dev/null
@@ -51,11 +53,13 @@ i=0; until { [ -S "$d/bus" ] && [ -S "$d/bus2" ]; } || [ $i -ge 50 ]; do sleep 0
 ln "$d/passwords" "$d/offer"                                       # the same program: what a sign-in typed by hand comes to
 inside bring > "$d/said" & one=$!                                 # each in its own home, so all at once
 inside find > "$d/told" & two=$!
+inside feeds > "$d/news" & three=$!
 code=0
 inside window || code=$?
 wait $one || code=$?
 wait $two || code=$?
-cat "$d/said" "$d/told"
+wait $three || code=$?
+cat "$d/said" "$d/told" "$d/news"
 inside smallnet > "$d/told" & two=$!
 inside offer bus2 > "$d/said" & one=$!
 inside passwords bus || code=$?

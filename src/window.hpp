@@ -525,6 +525,8 @@ public:
             {"downloads", "Ctrl+J", [this] { toggleDrawer("downloads"); }, true},
             {"bookmark this page", "Ctrl+D", [this] { bookmark(); }},
             {"bring bookmarks and history over from another browser", "", [this] { openDrawer("another browser"); }},
+            {"follow this site, or stop following", "", [this] { followHere(); }},
+            {"feeds", "", [this] { toggleDrawer("feeds"); }, true},
             {"—", "", {}, true},
             {"find on the page", "Ctrl+F", [this] { openFind(); }, true},
             {"print", "Ctrl+P", [this] { print(); }, true},
@@ -1342,10 +1344,61 @@ public:
     void toggleSitePanel() {
         if (!sitePanel->isHidden()) { sitePanel->hide(); escapeWanted(); return; }
         if (!now) return;
+        lookForFeeds([this] { if (!sitePanel->isHidden()) fillSitePanel(); });
         fillSitePanel();
         sitePanel->show();
         sitePanel->raise();
         escapeWanted();
+    }
+    // ---------------------------------------------------------------- the feeds of the page in front (feeds.hpp): asked for
+    // when somebody wants to know, not of every page
+    QPair<QUrl, Marks> pageFeeds;
+    void lookForFeeds(std::function<void()> then) {
+        pageFeeds = {};
+        if (!view() || !feeds::web(now->url)) return;
+        QPointer<Window> me = this;
+        view()->page()->runJavaScript(feeds::FINDER, QWebEngineScript::ApplicationWorld, [me, u = now->url, then](const QVariant& said) {
+            if (!me || !me->now || me->now->url != u) return;
+            me->pageFeeds = {u, feeds::found(said)};
+            then();
+        });
+    }
+    void followHere() {
+        if (!now || !view() || !feeds::web(now->url)) { tell("there is no site here to follow"); return; }
+        lookForFeeds([this] {
+            const QString site = shownHost(now->url);
+            if (pageFeeds.second.isEmpty()) { tell(site + " has no feed on this page"); return; }
+            bool had = false;
+            for (auto& m : pageFeeds.second) if (b->news.follows(m.first)) b->news.stop(m.first), had = true;
+            if (!had) b->news.follow(pageFeeds.second.first().first, pageFeeds.second.first().second);
+            tell(had ? "not followed any more: " + site : "followed: " + site + (S.on("feeds", true) ? "" : ", but fetching is turned off in the settings"));
+        });
+    }
+    std::vector<Row> feedRows() {
+        std::vector<Row> rows;
+        Row r;
+        if (b->news.followed.isEmpty()) { r.text = "none yet: \"follow this site\" on a page that has a feed"; return {r}; }
+        if (!S.on("feeds", true)) { r.text = "nothing is fetched", r.right = "turned off", r.warn = true, r.run = [this] { openDrawer("settings"); }; rows.push_back(r); }
+        for (auto& [u, t] : b->news.followed) {
+            const auto s = b->news.states.value(u);
+            const QString url = u, to = s.site.isEmpty() ? u : s.site;
+            Row f;
+            f.text = t, f.dim = shownHost(QUrl(u)) + (s.wrong.isEmpty() ? QString() : " · " + s.wrong), f.warn = !s.wrong.isEmpty();
+            f.right = s.items.isEmpty() || !s.items.first().when ? QString() : feeds::Feeds::hour(s.items.first().when);
+            f.run = [this, to] { go(QUrl(to)); };
+            f.acts = {{"×", [this, url] { b->news.stop(url); fillDrawer(); }, true}};
+            rows.push_back(f);
+        }
+        return rows;
+    }
+    // something came: into the open start pages where they stand, so that a search begun there is not lost
+    static void newsCame(const QString& html) {
+        const QString put = "(h=>{const o=document.querySelector('.news'),t=document.createElement('template');t.innerHTML=h;if(o)o.replaceWith(t.content);else document.querySelector('.hint')?.before(t.content)})("
+            + QString::fromUtf8(QJsonDocument(QJsonArray{html}).toJson(QJsonDocument::Compact)) + "[0])";
+        for (Window* w : all) {
+            if (!w->drawer->isHidden() && w->drawerPage == "feeds") w->fillDrawer();
+            if (!w->priv) for (Tab* t : w->tabs()) if (t->view && !t->asleep && t->url.toString() == HOME_URL) t->view->page()->runJavaScript(put, QWebEngineScript::ApplicationWorld);
+        }
     }
     static bool cookieOf(const QNetworkCookie& c, const QString& host) {
         QString d = c.domain();
@@ -1374,6 +1427,12 @@ public:
             s.sw = on, s.run = [this, on] { blockHere(!on); fillSitePanel(); };
             Row& d = line("dark page");
             d.sw = S.darkOn(host), d.run = [this] { darkHere(); fillSitePanel(); };
+            if (pageFeeds.first == u && !pageFeeds.second.isEmpty()) rows.push_back(Row::heading("what is new here"));
+            for (auto& [feed, title] : pageFeeds.first == u ? pageFeeds.second : Marks()) {
+                const bool on = b->news.follows(feed);
+                Row& f = line(title.isEmpty() ? "follow this site" : "follow: " + title);
+                f.sw = on, f.run = [this, on, feed = feed, title = title] { if (on) b->news.stop(feed); else b->news.follow(feed, title); fillSitePanel(); };
+            }
             rows.push_back(Row::heading("permissions"));
             QJsonObject kept = S.site("permissions", origin).toObject();
             for (const char* k : {"microphone", "camera", "camera and microphone", "location", "notifications", "clipboard"}) {
@@ -1432,7 +1491,7 @@ public:
     void closeDrawer() { drawer->hide(); if (view()) view()->setFocus(); escapeWanted(); }
     void fillDrawer() {
         if (drawer->isHidden() && !drawer->isVisibleTo(this)) return;
-        std::vector<Row> r = drawerPage == "history" ? historyRows() : drawerPage == "bookmarks" ? bookmarkRows() : drawerPage == "downloads" ? downloadRows() : drawerPage == "another browser" ? bringRows() : settingRows();
+        std::vector<Row> r = drawerPage == "history" ? historyRows() : drawerPage == "bookmarks" ? bookmarkRows() : drawerPage == "downloads" ? downloadRows() : drawerPage == "another browser" ? bringRows() : drawerPage == "feeds" ? feedRows() : settingRows();
         drawerRows->set(std::move(r));
     }
     // a deletion that cannot be taken back is pressed twice
@@ -1628,6 +1687,7 @@ public:
             auto put = [](const char* v) { return [v] { S.set("port", v); for (Window* w : all) for (Tab* t : w->tabs()) if (t->view && !t->asleep && t->url.toString() == HOME_URL) t->view->reload(); }; };
             choose({{"the sea", put("sea")}, {"plain", put("plain")}});
         });
+        flip("fetch the feeds you follow", "feeds", true, [this] { b->news.refresh(); });
         flip("the line at the foot of the window", "status", true, [] { for (Window* w : all) w->layoutTabs(), w->statusLooks(); });
         flip("mark misspelled words", "spelling", true, [this] { b->spelling(b->profile); if (priv) b->spelling(priv.get()); });
         flip("ask where to save a file", "askWhere", false);
