@@ -392,25 +392,35 @@ public:
 
 private:
     // QtWebEngine fetches the files (with the cookies of its page); SIPHON, the shell's download list, shows them too.
-    // Without a shell nothing answers: the first report that fails stops the rest for that download, and the line at the
-    // foot says so. A download started later asks again.
+    // One report at a time for a download, the newest waiting for the answer to the one before. Without a shell nothing
+    // answers: the first that fails stops the rest for that download, and the line at the foot says so. A download
+    // started later asks again.
     void tell([[maybe_unused]] const Download& d, [[maybe_unused]] const QString& state) {
 #ifdef TRAWL_ZORIA
         if (unheard.contains(d.key)) return;
         QString shell = QFileInfo(QCoreApplication::applicationDirPath()).path();      // bin/zoria-dragnet in a checkout
         if (!QFileInfo::exists(shell + "/shell.qml")) shell = "/usr/share/zoria";       // /usr/lib/zoria, installed
-        QString key = d.key, name = d.name, text = d.size > 0 ? QString::number(double(d.size) / 1048576.0, 'f', 1) + " MiB" : "";
+        QString text = d.size > 0 ? QString::number(double(d.size) / 1048576.0, 'f', 1) + " MiB" : "";
+        waiting[d.key] = {"-p", shell, "ipc", "call", "download", "report", d.key, d.name, d.url, QString::number(d.size > 0 ? double(d.got) / double(d.size) : 0.0, 'f', 3), text, state,
+                          state == "done" ? d.path() : QString()};
+        if (!telling.contains(d.key)) tellNext(d.key, d.name);
+#endif
+    }
+    [[maybe_unused]] void tellNext(const QString& key, const QString& name) {
+        QStringList args = waiting.take(key);
+        if (args.isEmpty()) return;
+        telling.insert(key);
         auto* p = new QProcess(this);
         p->setStandardOutputFile(QProcess::nullDevice());
         p->setStandardErrorFile(QProcess::nullDevice());
         connect(p, &QProcess::finished, this, [this, p, key, name](int code, QProcess::ExitStatus exit) {
-            if ((code || exit != QProcess::NormalExit) && !unheard.contains(key)) { unheard.insert(key); if (say) say(name + "  (no shell: not in SIPHON)"); }
             p->deleteLater();
+            telling.remove(key);
+            if (code || exit != QProcess::NormalExit) { unheard.insert(key), waiting.remove(key); if (say) say(name + "  (no shell: not in SIPHON)"); }
+            else tellNext(key, name);
         });
-        connect(p, &QProcess::errorOccurred, this, [this, p, key](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) { unheard.insert(key); p->deleteLater(); } });
-        p->start("qs", {"-p", shell, "ipc", "call", "download", "report", key, d.name, d.url, QString::number(d.size > 0 ? double(d.got) / double(d.size) : 0.0, 'f', 3), text, state,
-                        state == "done" ? d.path() : QString()});
-#endif
+        connect(p, &QProcess::errorOccurred, this, [this, p, key](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) { unheard.insert(key), telling.remove(key), waiting.remove(key); p->deleteLater(); } });
+        p->start("qs", args);
     }
     void notify(std::shared_ptr<QWebEngineNotification> n) {
         n->show();
@@ -427,7 +437,8 @@ private:
 
     QNetworkAccessManager net;
     QTimer historySave;
-    QSet<QString> unheard;
+    QSet<QString> unheard, telling;
+    QHash<QString, QStringList> waiting;
     int counter = 0;
     std::weak_ptr<QWebEngineProfile> privately;
 };
