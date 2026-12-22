@@ -166,6 +166,7 @@ int main(int argc, char** argv) {
         shot("gemini");
         w->view()->reload();
         check(until([&] { return smallnet::words(w->now->url) == "key seen before"; }), "at the second visit it is known", smallnet::words(w->now->url));
+        check(until([&] { return w->address->note == "key seen before" && !w->now->loading; }) && w->status->words().contains("encrypted"), "and the window says so beside the address", w->address->note + " " + w->status->words());
         shows("Harbour log");
         press(0);
         check(shows("gęsta mgła"), "a link inside goes on", text());
@@ -249,6 +250,7 @@ int main(int argc, char** argv) {
         shot("gopher");
         check(js("[...document.links].map(a=>a.parentNode.innerText).join('|')").toString() == "⇒ A history text|⇒ More|⇒ Look for search|⇒ Picture picture|⇒ A file file|⇒ Web http" && !text().contains("alert(1) http"), "with its links", js("[...document.links].map(a=>a.parentNode.innerText).join('|')").toString());
         check(smallnet::words(w->now->url) == "not encrypted", "it says it is not encrypted");
+        check(w->address->warn == "not encrypted" && w->status->words().contains("not encrypted"), "in the window too", w->address->warn + " " + w->status->words());
         js("document.links[0].click()");
         check(shows("Built in 1802.") && text().contains("<script>") && !text().contains("\n.") && hacked() == 0, "a text", text());
         w->navigate(P);

@@ -99,6 +99,7 @@ public:
     QRect chipRect() const { return chip.isEmpty() ? QRect() : QRect(width() - 8 - QFontMetrics(font()).horizontalAdvance(chip) - 16, 4, QFontMetrics(font()).horizontalAdvance(chip) + 16, height() - 8); }
     static QString lockWord(const QUrl& u, bool bad) {
         if (bad) return "not safe";
+        if (u.scheme() == "gopher") return "not encrypted";
         return u.scheme() == "http" && !u.host().endsWith("localhost") && !u.host().startsWith("127.") ? "not encrypted" : QString();
     }
 protected:
@@ -824,6 +825,7 @@ public:
         if (t != now) return;
         progress->setVisible(t->loading && status->isHidden());      // the line at the foot has one of its own
         trawler->haul(t->loading);
+        if (t->url.scheme() == "gemini") address->note = smallnet::words(t->url), address->update();      // also at a second visit to the same address
         say(reloadBtn, t->loading ? "✕" : "↻");
         shieldLooks();
         escapeWanted();
@@ -970,7 +972,7 @@ public:
             else if (now->url != years->page) years->hide(), escapeWanted();
             else years->mark({});
         }
-        address->show(now->url, passedHosts.contains(now->url.host()) && now->url.scheme() == "https");
+        address->show(now->url, passedHosts.contains(now->url.host()) && now->url.scheme() == "https", now->url.scheme() == "gemini" ? smallnet::words(now->url) : QString());
         bool marked = false;
         QString u = now->url.toString();
         for (auto& [m, t] : loadBookmarks()) if (m == u) marked = true;
@@ -998,7 +1000,7 @@ public:
             if (!Browser::blocksOn(u.host())) c << StatusLine::Cell{"ads let by"};
             else if (p && p->stopped) c << StatusLine::Cell{QString("▣ %L1 stopped").arg(p->stopped)};
             const QString warn = AddressBox::lockWord(u, passedHosts.contains(u.host()) && u.scheme() == "https");
-            c << StatusLine::Cell{!warn.isEmpty() ? warn : u.scheme() == "https" ? QString("encrypted") : QString("this machine")};
+            c << StatusLine::Cell{!warn.isEmpty() ? warn : u.scheme() == "https" || u.scheme() == "gemini" ? QString("encrypted") : QString("this machine")};
             if (!now->loading && p && p->took) c << StatusLine::Cell{QString("%1 s").arg(p->took / 1000.0, 0, 'f', 1)};
         }
         status->show(c);

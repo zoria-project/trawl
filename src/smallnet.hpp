@@ -56,9 +56,7 @@ struct Keys {
         load();
         if (priv) { unwritten[server] = key; return true; }
         kept[server] = key;
-        QDir().mkpath(dataDir());
-        QSaveFile f(keysFile());
-        return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(kept).toJson()) >= 0 && f.commit();
+        return writeJson(keysFile(), kept);                      // for its owner's eyes only: it says where one has been
     }
 };
 inline Keys keys;
