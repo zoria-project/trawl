@@ -1993,8 +1993,9 @@ public:
 inline Page::Page(QWebEngineProfile* profile, Window* w, Tab* t, QObject* parent) : QWebEnginePage(profile, parent), win(w), tab(t) {
 }
 inline bool Page::acceptNavigationRequest(const QUrl& url, NavigationType type, bool mainFrame) {
-    if (!mainFrame) return url.scheme() != APP;
+    if (!mainFrame) return url.scheme() != APP && !smallnet::ours(url);
     if (win->ending) return false;
+    if (!smallnet::lets(this, url, type, mainFrame)) return false;
     if (url.scheme() == APP) {
         bool own = this->url().scheme() == APP;
         if (own && url.path() == "go") {                           // the start page's field
