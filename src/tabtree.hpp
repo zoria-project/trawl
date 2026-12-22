@@ -25,7 +25,7 @@ struct Tab {
     QIcon icon;
     QByteArray past;                                           // the back and forward list, to come back with
     qint64 used = 0, order = 0;
-    bool pinned = false, closing = false, loading = false, asleep = true, sounding = false, muted = false;
+    bool pinned = false, closing = false, loading = false, asleep = true, sounding = false, muted = false, reading = false;
     QString label() const { return !title.isEmpty() ? title : url.toString() == HOME_URL || url.isEmpty() ? QString("new tab") : shownUrl(url); }
 };
 

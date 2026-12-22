@@ -3,6 +3,7 @@
 #pragma once
 #include "browser.hpp"
 #include "rows.hpp"
+#include "reader.hpp"
 #include "tabtree.hpp"
 
 #include <QAbstractListModel>
@@ -447,6 +448,7 @@ public:
             {"save the page", "Ctrl+S", page(QWebEnginePage::SavePage), true},
             {"open a file", "Ctrl+O", [this] { QString f = QFileDialog::getOpenFileName(this, "Open"); if (!f.isEmpty()) go(QUrl::fromLocalFile(f)); }},
             {"—", "", {}, true},
+            {"reading mode, or the page again", "Ctrl+Alt+R", [this] { read(); }, true},
             {"dark page, here", "", [this] { darkHere(); }},
             {"larger", "Ctrl++", [this] { zoom(0.1); }},
             {"smaller", "Ctrl+-", [this] { zoom(-0.1); }},
@@ -482,7 +484,7 @@ public:
         for (const QString& k : keys) { auto* s = new QShortcut(QKeySequence(k), this); connect(s, &QShortcut::activated, this, fn); }
     }
     void escapeWanted() {
-        escape->setEnabled(!veil->isHidden() || !sitePanel->isHidden() || !drawer->isHidden() || !findBar->isHidden() || isFullScreen() || (now && now->loading));
+        escape->setEnabled(!veil->isHidden() || !sitePanel->isHidden() || !drawer->isHidden() || !findBar->isHidden() || isFullScreen() || (now && (now->loading || now->reading)));
     }
     void onEscape() {
         if (!veil->isHidden()) closeField();
@@ -490,7 +492,18 @@ public:
         else if (!findBar->isHidden()) closeFind();
         else if (!drawer->isHidden()) closeDrawer();
         else if (isFullScreen()) { if (view()) view()->page()->triggerAction(QWebEnginePage::ExitFullScreen); fullScreen(false); }
+        else if (now && now->reading && !now->loading) read();
         else if (view()) view()->stop();
+    }
+    void read() {                                               // the text of the page alone, or the page again
+        Tab* t = now;
+        if (!t || !t->view) return;
+        QPointer<View> v = t->view;
+        v->page()->runJavaScript(reader::toggle(T), QWebEngineScript::ApplicationWorld, [this, t, v](const QVariant& said) {
+            if (!v || ending) return;
+            t->reading = said.toString() == "on";
+            if (t == now) { escapeWanted(); if (said.toString() == "none") tell("no longer text found on this page"); }
+        });
     }
 
     // ================================================================ tabs
@@ -528,7 +541,7 @@ public:
         connect(v, &QWebEngineView::titleChanged, this, [this, t](const QString& s) { t->title = s; if (!priv) b->history.retitle(t->url.toString(), s); tabLooks(t); });
         connect(v, &QWebEngineView::iconChanged, this, [this, t](const QIcon& i) { t->icon = i; tabLooks(t); });
         connect(v, &QWebEngineView::urlChanged, this, [this, t](const QUrl& u) { onUrl(t, u); });
-        connect(v, &QWebEngineView::loadStarted, this, [this, t] { dropNotices(t); t->loading = true; loadLooks(t); });
+        connect(v, &QWebEngineView::loadStarted, this, [this, t] { dropNotices(t); t->loading = true, t->reading = false; loadLooks(t); });
         connect(v, &QWebEngineView::loadProgress, this, [this, t](int p) { hideAds(t); if (t == now) progress->setValue(p); });
         connect(v, &QWebEngineView::loadFinished, this, [this, t](bool ok) {
             t->loading = false;
@@ -838,6 +851,11 @@ public:
     }
     void navigate(const QString& text) { go(QUrl(toUrl(text))); }
     void onUrl(Tab* t, const QUrl& u) {
+        if (t->reading && u.adjusted(QUrl::RemoveFragment) != t->url.adjusted(QUrl::RemoveFragment)) {   // another page, also one that only changed itself
+            t->reading = false;
+            t->view->page()->runJavaScript(reader::close(), QWebEngineScript::ApplicationWorld);
+            if (t == now) escapeWanted();
+        }
         t->url = u;
         hideAds(t);
         applyDark(t);
